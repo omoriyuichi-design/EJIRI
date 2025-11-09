@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Untitled</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>弾幕STG 完全版</title>
+<style>
+  body { margin: 0; overflow: hidden; background: black; }
+  canvas { display: block; margin: auto; border: 1px solid #333; background: radial-gradient(#000010,#000000);}
+</style>
+</head>
+<body>
+<canvas id="game" width="800" height="600"></canvas>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let keys = {};
+document.addEventListener("keydown", e => keys[e.key]=true);
+document.addEventListener("keyup", e => keys[e.key]=false);
+
+let player, enemy, stage, score, messageTimer, explosions, invincibleTimer, continueStage;
+
+function initGame(continueFrom=0){
+    player={x:400,y:520,r:4,speed:3,alive:true,bullets:[],shotTimer:0};
+    stage=continueFrom; score=0; messageTimer=0;
+    explosions=[]; invincibleTimer=0;
+    continueStage=continueFrom;
+    initEnemy();
+}
+
+function initEnemy(){
+    const patterns=[
+        {hp:400,name:"Stage 1",color:"lime"},
+        {hp:600,name:"Stage 2",color:"yellow"},
+        {hp:800,name:"Boss",color:"magenta"}
+    ];
+    const p=patterns[stage]||patterns[0];
+    enemy={x:400,y:150,hp:p.hp,maxhp:p.hp,timer:0,angle:0,bullets:[],name:p.name,color:p.color};
+}
+
+function createExplosion(x,y,color){
+    for(let i=0;i<40;i++){
+        explosions.push({x,y,dx:(Math.random()-0.5)*6,dy:(Math.random()-0.5)*6,life:60,color});
+    }
+}
+
+function drawExplosions(){
+    for(let i=explosions.length-1;i>=0;i--){
+        const e=explosions[i];
+        ctx.fillStyle=e.color;
+        ctx.globalAlpha=e.life/60;
+        ctx.beginPath(); ctx.arc(e.x,e.y,3,0,Math.PI*2); ctx.fill();
+        ctx.globalAlpha=1;
+        e.x+=e.dx; e.y+=e.dy; e.life--;
+        if(e.life<=0) explosions.splice(i,1);
+    }
+}
+
+function drawPlayer(){
+    if(invincibleTimer>0 && Math.floor(invincibleTimer/10)%2===0) return;
+
+    // プレイヤー本体
+    ctx.fillStyle="cyan";
+    ctx.beginPath();
+    ctx.moveTo(player.x,player.y-2*player.r);
+    ctx.lineTo(player.x-player.r,player.y+2*player.r);
+    ctx.lineTo(player.x+player.r,player.y+2*player.r);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle="white"; 
+    ctx.beginPath();
+    ctx.arc(player.x,player.y,1.5,0,Math.PI*2); 
+    ctx.fill();
+
+    // 🔴当たり判定マーク（ゆるく）
+    ctx.fillStyle="rgba(255,0,0,0.3)";
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.r + 6, 0, Math.PI*2);
+    ctx.fill();
+}
+
+function drawEnemy(){
+    ctx.fillStyle=enemy.color; ctx.beginPath(); ctx.arc(enemy.x,enemy.y,20,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle="white"; ctx.strokeRect(300,50,200,10);
+    ctx.fillStyle="red"; ctx.fillRect(300,50,(enemy.hp/enemy.maxhp)*200,10);
+}
+
+function movePlayer(){
+    if((keys["ArrowLeft"]||keys["a"]||keys["A"]) && player.x>0) player.x-=player.speed;
+    if((keys["ArrowRight"]||keys["d"]||keys["D"]) && player.x<canvas.width) player.x+=player.speed;
+    if((keys["ArrowUp"]||keys["w"]||keys["W"]) && player.y>0) player.y-=player.speed;
+    if((keys["ArrowDown"]||keys["s"]||keys["S"]) && player.y<canvas.height) player.y+=player.speed;
+}
+
+function autoShootPlayer(){
+    player.shotTimer++;
+    if(player.alive && player.shotTimer%10===0){
+        [-0.15,0,0.15].forEach(a=>{
+            player.bullets.push({x:player.x,y:player.y-10,r:3,dx:Math.sin(a)*5,dy:-Math.cos(a)*8});
+        });
+    }
+}
+
+function updatePlayerBullets(){
+    for(let i=player.bullets.length-1;i>=0;i--){
+        const b=player.bullets[i]; b.x+=b.dx; b.y+=b.dy;
+        if(b.y<0)player.bullets.splice(i,1);
+    }
+}
+
+function drawBullets(){
+    ctx.fillStyle="yellow";
+    player.bullets.forEach(b=>{
+        ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fill();
+    });
+}
+
+// 🌈敵弾を虹色星型に
+function drawEnemyBullets(){
+    enemy.bullets.forEach(b=>{
+        const gradient=ctx.createRadialGradient(b.x,b.y,0,b.x,b.y,7);
+        gradient.addColorStop(0,"white");
+        gradient.addColorStop(0.3,"cyan");
+        gradient.addColorStop(0.6,"magenta");
+        gradient.addColorStop(1,"blue");
+        ctx.fillStyle=gradient;
+        ctx.beginPath();
+        ctx.moveTo(b.x,b.y-7);
+        for(let i=1;i<=5;i++){
+            const angle=i*(Math.PI*2/5)-Math.PI/2;
+            ctx.lineTo(b.x+Math.cos(angle)*7,b.y+Math.sin(angle)*7);
+        }
+        ctx.closePath(); ctx.fill();
+    });
+}
+
+// 🌪弾幕パターン
+function enemyPattern(){
+    enemy.timer++;
+    switch(stage){
+        case 0:
+            if(enemy.timer%12===0){
+                for(let i=0;i<10;i++){
+                    const angle=(i*36+enemy.angle)*Math.PI/180;
+                    enemy.bullets.push({x:enemy.x,y:enemy.y,dx:Math.cos(angle)*1.6,dy:Math.sin(angle)*1.6});
+                }
+                enemy.angle+=5;
+            }
+            break;
+        case 1:
+            if(enemy.timer%4===0){
+                const angle=(enemy.timer*12)*Math.PI/180;
+                enemy.bullets.push({x:enemy.x,y:enemy.y,dx:Math.cos(angle)*2,dy:Math.sin(angle)*2});
+            }
+            break;
+        case 2:
+            if(enemy.timer%15===0){
+                for(let i=0;i<14;i++){
+                    const angle=(i*25+enemy.angle)*Math.PI/180;
+                    enemy.bullets.push({x:enemy.x,y:enemy.y,dx:Math.cos(angle)*2,dy:Math.sin(angle)*2});
+                }
+                enemy.angle+=7;
+            }
+            if(enemy.timer%40===0){
+                const dx=player.x-enemy.x, dy=player.y-enemy.y;
+                const len=Math.sqrt(dx*dx+dy*dy);
+                enemy.bullets.push({x:enemy.x,y:enemy.y,dx:(dx/len)*2.8,dy:(dy/len)*2.8});
+            }
+            break;
+    }
+    enemy.bullets.forEach(b=>{b.x+=b.dx; b.y+=b.dy;});
+    enemy.bullets=enemy.bullets.filter(b=>b.x>-20&&b.x<820&&b.y>-20&&b.y<620);
+}
+
+// 🔹当たり判定（ゆるく調整）
+function checkCollisions(){
+    if(invincibleTimer>0) invincibleTimer--;
+    enemy.bullets.forEach(b=>{
+        const dx=b.x-player.x, dy=b.y-player.y;
+        if(Math.sqrt(dx*dx+dy*dy)<player.r+6 && player.alive && invincibleTimer<=0){
+            player.alive=false; continueStage=stage;
+        }
+    });
+    player.bullets.forEach((b,i)=>{
+        const dx=b.x-enemy.x, dy=b.y-enemy.y;
+        if(Math.sqrt(dx*dx+dy*dy)<25 && enemy.hp>0){
+            player.bullets.splice(i,1); enemy.hp-=10; score+=10;
+            if(enemy.hp<=0){createExplosion(enemy.x,enemy.y,enemy.color); score+=500; messageTimer=120; stage++; if(stage<3)initEnemy();}
+        }
+    });
+}
+
+function drawText(){
+    ctx.fillStyle="white"; ctx.font="18px monospace";
+    ctx.fillText("SCORE: "+score,20,30);
+    if(messageTimer>0){messageTimer--; ctx.fillStyle="yellow"; ctx.font="28px sans-serif"; ctx.fillText(enemy.name,300,300);}
+    if(!player.alive){ctx.fillStyle="red";ctx.font="48px sans-serif";ctx.fillText("GAME OVER",250,300);ctx.font="24px sans-serif";ctx.fillText("Enterキーでコンティニュー",260,350);}
+    if(stage>=3){ctx.fillStyle="lime"; ctx.font="48px sans-serif"; ctx.fillText("ALL CLEAR!!",270,300);ctx.font="24px sans-serif";ctx.fillText("Enterキーで最初から",280,350);}
+}
+
+function gameLoop(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    if(player.alive && stage<3){movePlayer(); autoShootPlayer(); updatePlayerBullets(); enemyPattern(); checkCollisions();}
+    else if(!player.alive && keys["Enter"]){
+        player.alive=true; player.x=400; player.y=520; invincibleTimer=180; initEnemy();
+    }
+    drawExplosions(); drawPlayer(); drawBullets(); drawEnemy(); drawEnemyBullets(); drawText();
+    requestAnimationFrame(gameLoop);
+}
+
+initGame();
+gameLoop();
+</script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
